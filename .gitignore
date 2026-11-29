@@ -8,3 +8,6 @@ relay-go/menagerie-relay
 .aider*
 .playwright-mcp/
 .worktrees/
+
+# Local release output (scripts/relay-release.sh)
+relay-go/dist/

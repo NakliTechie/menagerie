@@ -1,77 +1,44 @@
 name: relay-release
 
-# Cross-compile the relay and publish prebuilt binaries to a GitHub Release.
-# Triggered by pushing a `relay-v*` tag (e.g. `relay-v0.1.0`), or run manually.
+# Where a relay release is built, and why it is not built here.
+#
+# Until relay-v0.6.1 this workflow cross-compiled the relay and published the release. From
+# relay-v0.6.2 the macOS binaries are signed with a Developer ID and notarized by Apple, and
+# the private key for that lives in one Mac's keychain, not in this repository. Chirag
+# decided on 2026-11-29 that releases are built, signed and notarized on his Mac and that
+# the signing and notary keys stay off GitHub. So the build moved to
+# `scripts/relay-release.sh relay-vX.Y.Z`, and the release is published from that Mac with
+# `gh release create`.
+#
+# What stays here: the relay's tests run against the tag, as a second, independent reading
+# of the tree that was released. A future change that adds signing here is reversing that
+# decision rather than filling a gap.
 on:
   push:
     tags: ["relay-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release (must already exist, e.g. relay-v0.1.0)"
+        description: "Existing tag to test, e.g. relay-v0.6.2"
         required: true
 
 permissions:
-  contents: write # needed to create the release + upload assets
+  contents: read
 
 jobs:
-  build-release:
+  gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: relay-go/go.mod
 
-      - name: Cross-compile (darwin/linux × amd64/arm64)
+      - name: Vet and test the relay
         working-directory: relay-go
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          for t in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
-            os="${t%/*}"; arch="${t#*/}"
-            echo "==> $os/$arch"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build \
-              -trimpath -ldflags="-s -w" \
-              -o "dist/menagerie-relay-${os}-${arch}" ./cmd/menagerie-relay
-          done
-          cd dist
-          sha256sum menagerie-relay-* > SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Publish release
-        working-directory: relay-go/dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          set -euo pipefail
-          NOTES="Rebuilt with Go 1.27.3 / patched certificate stores after the eMudhra CA compromise (Go 1.27.3 blocks the eight compromised intermediates in its own verifier). No source change from 0.6.0; the list below is the 0.6.0 feature set.
-
-          Prebuilt \`menagerie-relay\` binaries — one per machine, runs all your agents on that host.
-
-          1. Download the file for your OS/arch below.
-          2. \`chmod +x menagerie-relay-*\`
-          3. macOS only — clear Gatekeeper: \`xattr -dr com.apple.quarantine menagerie-relay-*\`
-          4. \`./menagerie-relay-* serve\` — first run creates the config and copies the registration token to your clipboard; paste it into Menagerie. Always-on: \`./menagerie-relay-* service install\`.
-
-          New in 0.6.0 (protocol 1.3):
-          - Structured ACP sessions — agents speak the Agent Client Protocol, not just PTY bytes; drill-in diff review and event-log replay.
-          - Supervisor trees — an agent spawns children; parentage is tracked and \`signal{kill,subtree}\` stops a whole subtree leaf-first.
-          - Coordination — \`wait\` (park until a session reaches a named state), atomic prompt+wait, and \`report_status\` so an agent declares its own state.
-          - done vs idle — a finished agent holds your attention until you actually look; reading it over the protocol does not clear the badge.
-          - Agent auto-detection — installed agents found on PATH against a 67-agent registry, with per-agent resume argv.
-          - Conversation restore — \`spawn.resume_agent_session\` and ACP \`session/load\`.
-          - Hardening — races and a send-on-closed-channel panic fixed, permissions fail closed, service units escaped.
-
-          Verify with \`shasum -a 256 -c SHA256SUMS\`. No prebuilt for your platform? \`go install github.com/NakliTechie/menagerie/relay-go/cmd/menagerie-relay@latest\`."
-          # Idempotent: create the release, or just (re)upload assets if it already exists.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber menagerie-relay-* SHA256SUMS
-          else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Menagerie relay $TAG" \
-              --notes "$NOTES" \
-              menagerie-relay-* SHA256SUMS
-          fi
+          go vet ./...
+          go test ./...
