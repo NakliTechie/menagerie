@@ -32,7 +32,7 @@
        no-op. See docs/naklios.md. -->
   <script>
 /* eslint-disable -- vendored naklios SDK: machine-managed, linted upstream in NakliTechie/nakliOS */
-/* naklios-sdk:begin ver=2 sha256=f222a9090861ae9dd63ed97419646573499b62ec91a8d6012bf07b0fb47d39c7 — DO NOT EDIT until :end; run `node scripts/vendor-naklios-sdk.mjs` */
+/* naklios-sdk:begin ver=2 sha256=040985a79e65d5ff6b2b13b2ac5a2031b30b89ce96d6343e170b49099eb9fe39 — DO NOT EDIT until :end; run `node scripts/vendor-naklios-sdk.mjs` */
 /*!
  * naklios.js — cooperative SDK for apps hosted inside NakliOS (Immersive mode)
  *
@@ -1100,9 +1100,10 @@
         exists:     function (path)       { return rpc('naklios:sysfs:exists', fsPayload({ path: path })); },
       },
     },
-    // Ask the host to open a web address in its Browser window, signed in with the person's Chrome
-    // sessions when the companion extension is installed. The host asks the person first. Answers true
-    // when it opened (in the window or, without the extension, a new tab). Standalone: opens a new tab.
+    // Ask the host to open a web address in its Browser window. NakliOS Browser is light browsing only:
+    // it renders in a credentialless iframe with no cookies, so it is not signed in. "Open in Chrome"
+    // opens a normal tab for sign-in. The host asks the person first. Answers true when it opened.
+    // Standalone: opens a new tab.
     experimental_openUrl: function (url) {
       var href = String(url || '');
       if (!/^https?:\/\//i.test(href)) return Promise.reject(new Error('openUrl takes an http(s) address'));
